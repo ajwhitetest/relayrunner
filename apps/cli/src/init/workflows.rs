@@ -1305,6 +1305,10 @@ mod tests {
         assert_eq!(hosted_provider_of("homemade-small"), Some("homemade"));
         assert_eq!(hosted_provider_of("jog"), Some("jog"));
         assert_eq!(hosted_provider_of("jog-max-8vcpu"), Some("jog"));
+        assert_eq!(
+            hosted_provider_of("heaven-4vcpu-ubuntu-2404"),
+            Some("heaven")
+        );
         assert_eq!(hosted_provider_of("boathouse"), None);
     }
 
@@ -1689,6 +1693,16 @@ jobs:
             ("homemade-small", "homemade", ("linux", None, None)),
             ("jog-8vcpu", "jog", ("linux", None, Some(8))),
             ("jog-max", "jog", ("linux", None, None)),
+            (
+                "heaven-4vcpu-ubuntu-2404",
+                "heaven",
+                ("linux", None, Some(4)),
+            ),
+            (
+                "heaven-16vcpu-ubuntu-2404",
+                "heaven",
+                ("linux", None, Some(16)),
+            ),
             ("windows-latest", "github", ("windows", None, None)),
             ("windows-2025", "github", ("windows", None, None)),
             ("windows-11-arm", "github", ("windows", Some("arm64"), None)),
