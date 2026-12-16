@@ -597,6 +597,7 @@ export {
   type BillingOption,
   type BillingProviderId,
   type BillingProviderInfo,
+  billingOptionValue,
   defaultBillingOptions,
   isBillingProvider,
 } from "./billing.ts";
