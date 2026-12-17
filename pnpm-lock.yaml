@@ -275,6 +275,9 @@ importers:
       '@relayrunner/posthog-proxy':
         specifier: workspace:*
         version: link:../../packages/posthog-proxy
+      '@relayrunner/provider-api':
+        specifier: workspace:*
+        version: link:../../providers/api
       '@relayrunner/providers':
         specifier: workspace:*
         version: link:../../packages/providers
@@ -521,8 +524,6 @@ importers:
 
   packages/posthog-proxy: {}
 
-  packages/provider-check: {}
-
   packages/providers: {}
 
   packages/runner-order:
@@ -533,6 +534,10 @@ importers:
       zod:
         specifier: 'catalog:'
         version: 4.6.7
+
+  providers/api: {}
+
+  providers/provider-check: {}
 
 packages:
 
