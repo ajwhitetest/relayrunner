@@ -53,12 +53,10 @@ export function fakeProvider(breaks: Break[] = []) {
         ...extra,
       },
     });
-  const rates = [{ item: "machine", rate: RATE, allocated: "1" }];
   const statusBody = (id: string, l: Lease) => ({
     lease_id: id,
     customer: l.body.customer ?? null,
     status: l.status,
-    rates: l.tombstone ? [] : rates,
     provider_ref: l.tombstone ? null : `vm-${id.slice(-6)}`,
     accepted_at: l.tombstone ? null : iso(l.acceptedAt),
     started_at: null,
@@ -173,7 +171,6 @@ export function fakeProvider(breaks: Break[] = []) {
       lines: [
         {
           item: "machine",
-          rate: RATE,
           quantity: String(quantity),
           unit: "machine_second",
           start: iso(lease.acceptedAt),
