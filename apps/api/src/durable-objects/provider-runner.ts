@@ -20,6 +20,8 @@ import {
   type CancelReason,
   cancelRunner,
   providerApiTerms,
+  cheapestFit,
+  providerRowShapes,
   leaseCancelled,
   newRequestId,
   providerApiAdapter,
@@ -392,6 +394,16 @@ export class ProviderRunner extends DurableObject<Env> {
       runAttempt: job.runAttempt,
       runnerName,
     };
+    // The provider must serve the lease at its cheapest price-file row that fits the shape. When
+    // its price file can't be read quickly, any rate we can buy and sell is taken instead.
+    const shapes = await providerRowShapes(db, job.provider, fetch, EXPECTED_READ_MS).catch(
+      () => null,
+    );
+    const expected = shapes
+      ? cheapestFit(job.provider, dayOf(new Date(startedAt)), shapes, leaseShape(job))
+      : null;
+    if (expected?.length === 0)
+      return { ok: false, refused: { outcome: "cannot_serve", code: "no_fitting_rate" } };
     // The lease's money is set aside before anything starts, so the provider is never asked for a
     // runner the workspace can't pay for. A route's first request takes the hold its pick placed.
     const hold = await this.leaseHold(job, requestId, startedAt, !!queued);
@@ -439,7 +451,10 @@ export class ProviderRunner extends DurableObject<Env> {
     const state = (await this.read()) ?? { job, requests: [] };
     await this.write({ ...state, requests: [...state.requests, request] });
 
-    const { answer, outcome } = await startRunner(account, spec, { requestId });
+    const { answer, outcome } = await startRunner(account, spec, {
+      requestId,
+      ...(expected && { expected }),
+    });
     const answeredAt = Date.now();
     const waitMs = answeredAt - startedAt;
     if (outcome.ok) {
@@ -768,13 +783,32 @@ export class ProviderRunner extends DurableObject<Env> {
         },
       );
     const late = !reported && sinceDone >= finalWithinMs + USAGE_GRACE_MS;
+    // We pay at most the cheapest price-file rate that fits the lease's shape, whichever rate the
+    // provider served it at. No fitting row at all means the usage isn't owed.
+    const settle = request.rate ? await this.settleRate(job, request) : null;
+    if (settle && "misfit" in settle)
+      log.error("provider_api.rate_mismatch", "no rate in the price file fits the lease", {
+        ...ids(job, request),
+        acceptedRate: request.rate,
+        reason: settle.misfit,
+        usage,
+      });
+    else if (settle && settle.rate !== request.rate)
+      log.warn("provider_api.repriced", "lease settled at the cheapest rate that fits its shape", {
+        ...ids(job, request),
+        acceptedRate: request.rate,
+        settledRate: settle.rate,
+      });
+    const settleRate = settle && "rate" in settle ? settle.rate : null;
     if (reported || late) {
       const bound = this.bound(job, request, state.doneAt);
-      const facts = reported
-        ? capAtBound(reported, bound)
-        : LATE_USAGE_SETTLES_AT_BOUND && request.rate && bound !== null
-          ? settleAtBound(request.rate, bound, request.acceptedAt ?? null, state.doneAt)
-          : null;
+      const facts = !settleRate
+        ? null
+        : reported
+          ? { ...capAtBound(reported, bound), rate: settleRate }
+          : LATE_USAGE_SETTLES_AT_BOUND && bound !== null
+            ? settleAtBound(settleRate, bound, request.acceptedAt ?? null, state.doneAt)
+            : null;
       log.info("provider_api.usage", "provider runner usage", {
         ...ids(job, request),
         jobId: request.job?.jobId,
@@ -815,6 +849,26 @@ export class ProviderRunner extends DurableObject<Env> {
         ...(last && { last }),
       },
     }));
+  }
+
+  // The rate a lease settles at: the one it was accepted at, unless a cheaper row of the price file
+  // also fits its shape. `misfit` when no row fits; the accepted rate when the file can't be read.
+  private async settleRate(
+    job: LabelJob,
+    request: Request,
+  ): Promise<{ rate: string } | { misfit: string }> {
+    const accepted = request.rate!;
+    const shapes = await providerRowShapes(createDb(this.env.DB), job.provider).catch(() => null);
+    if (!shapes) return { rate: accepted };
+    const want = leaseShape(job);
+    const cheapest = cheapestFit(
+      job.provider,
+      dayOf(new Date(request.acceptedAt ?? request.startedAt)),
+      shapes,
+      want,
+    );
+    if (cheapest.length === 0) return { misfit: `no machine row fits ${JSON.stringify(want)}` };
+    return { rate: cheapest.includes(accepted) ? accepted : cheapest[0]! };
   }
 
   // Bound B in machine-seconds for an accepted lease (null when it was never accepted). The lease
@@ -1065,5 +1119,18 @@ function ids(job: LabelJob, request: Pick<Request, "requestId">) {
     requestId: request.requestId,
     label: job.label,
     workspaceId: job.workspaceId,
+  };
+}
+
+// How long a start waits for the provider's price file before it skips the cheapest-row check.
+const EXPECTED_READ_MS = 2_000;
+
+/** What a lease asks a machine for. Every relay asks for Linux x64 today. */
+function leaseShape(job: LabelJob) {
+  return {
+    os: "linux",
+    arch: "x64",
+    cpus: job.cpus,
+    memoryGib: Math.round(memoryFor(job.cpus) / 1024),
   };
 }
