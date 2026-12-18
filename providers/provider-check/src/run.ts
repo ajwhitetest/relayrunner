@@ -37,12 +37,12 @@ function fits(row: Row, shape: Record<string, unknown>): boolean {
 /** A row's price for one second of its unit, to compare rows priced per hour and per second. */
 const perSecond = (row: Row) => Number(row.priceUsd) / (UNIT_SECONDS[row.unit] ?? 1);
 
-/** The row RelayRunner prices a lease at: the cheapest routed machine row that fits the shape. */
+/** The row RelayRunner prices a lease at: the cheapest routed standard machine row that fits the shape. */
 function cheapestFit(routed: Row[], shape: Record<string, unknown>): Row | null {
-  const fitting = routed.filter((r) => r.item === "machine" && fits(r, shape));
+  const fitting = routed.filter((r) => r.item === "machine" && r.tier === null && fits(r, shape));
   if (fitting.length === 0) return null;
   return fitting.reduce((best, r) =>
-    perSecond(r) < perSecond(best) || (perSecond(r) === perSecond(best) && r.rate < best.rate)
+    perSecond(r) < perSecond(best) || (perSecond(r) === perSecond(best) && r.key < best.key)
       ? r
       : best,
   );
@@ -128,9 +128,9 @@ export async function run(options: Options): Promise<Report> {
       fail(
         `no row RelayRunner can route${read.unrouted.length ? `:\n       ${read.unrouted.join("\n       ")}` : ""}`,
       );
-    row = pickRow(routed, options.rate);
-    if (!row) fail(`--rate ${options.rate} isn't a routed row in the price file`);
-    if (read.unrouted.length) warn(`using ${row!.rate}; not routed: ${read.unrouted.join("; ")}`);
+    row = pickRow(routed, options.row);
+    if (!row) fail(`--row ${options.row} isn't a routed row in the price file`);
+    if (read.unrouted.length) warn(`using ${row!.key}; not routed: ${read.unrouted.join("; ")}`);
   });
 
   // Auth and lookups. These use lease ids nobody has started.

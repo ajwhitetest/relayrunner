@@ -130,7 +130,6 @@ describe("runner price file schema", () => {
     api: { spec_version: "1.0", usage_final_within_seconds: 60, max_runtime_seconds: 21600 },
     prices: [
       {
-        rate: "mock-2vcpu-linux",
         item: "machine",
         basis: "fixed",
         unit: "machine_minute",
@@ -167,6 +166,19 @@ describe("runner price file schema", () => {
     for (const file of [v1Example, v2Example])
       expect(checkPrices(file), ajv.errorsText(checkPrices.errors)).toBe(true);
     expect(priceFileApi(JSON.stringify(v2Example))).toMatchObject({ specVersion: "1.0" });
+  });
+
+  it("accepts a label provider's file: rows with labels and a tier, no api block", () => {
+    const row = { ...v2.prices[0], labels: ["blacksmith-2vcpu-ubuntu-2404"] };
+    const flex = { ...row, labels: ["blacksmith-flex-2vcpu"], tier: "flex" };
+    const file = { version: 2, prices: [row, flex] };
+    expect(checkPrices(file), ajv.errorsText(checkPrices.errors)).toBe(true);
+    expect(checkPrices({ version: 2, prices: [{ ...row, labels: "x" }] })).toBe(false);
+    // Rows have no id of their own: a shape and tier name a row.
+    expect(checkPrices({ version: 2, prices: [{ ...row, rate: "bs-2" }] })).toBe(false);
+    expect(parsePriceFile("blacksmith", JSON.stringify(file)).map((p) => p.rate)).toEqual([
+      "linux",
+    ]);
   });
 
   it("refuses what the parser refuses for the whole file", () => {
